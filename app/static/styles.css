@@ -1,0 +1,110 @@
+/* Minimal design system: a few CSS variables, system fonts, no framework. */
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --text: #1f2933;
+  --muted: #6b7280;
+  --border: #e2e5ea;
+  --primary: #3b5bdb;
+  --primary-dark: #2f4ac0;
+  --danger: #c92a2a;
+  --radius: 8px;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+.container { max-width: 1000px; margin: 0 auto; padding-left: 16px; padding-right: 16px; }
+
+.app-header { background: var(--surface); border-bottom: 1px solid var(--border); }
+.header-inner { display: flex; align-items: center; justify-content: space-between; padding-top: 16px; padding-bottom: 16px; }
+h1 { margin: 0; font-size: 1.25rem; }
+main { padding-top: 24px; padding-bottom: 48px; }
+
+/* Buttons and inputs */
+.btn {
+  font: inherit; padding: 8px 14px; border-radius: var(--radius);
+  border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer;
+}
+.btn:hover:not(:disabled) { background: #f0f2f5; }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+.btn-primary:hover:not(:disabled) { background: var(--primary-dark); }
+.btn-small { padding: 4px 10px; font-size: 0.85rem; }
+.btn-danger { color: var(--danger); }
+
+input, select, textarea {
+  font: inherit; width: 100%; padding: 8px 10px;
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text);
+}
+input:focus-visible, select:focus-visible, textarea:focus-visible, .btn:focus-visible {
+  outline: 2px solid var(--primary); outline-offset: 1px;
+}
+
+/* Toolbar */
+.toolbar { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 10px; margin-bottom: 16px; }
+
+.page-message { padding: 10px 14px; border-radius: var(--radius); background: #fff5f5; color: var(--danger); border: 1px solid #ffc9c9; }
+.empty-state { text-align: center; color: var(--muted); padding: 40px 0; }
+
+/* Table */
+.table { width: 100%; border-collapse: separate; border-spacing: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.table th { text-align: left; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); padding: 10px 14px; border-bottom: 1px solid var(--border); }
+.table td { padding: 12px 14px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+.table tbody tr:last-child td { border-bottom: none; }
+.cell-title { font-weight: 600; }
+.cell-sub { color: var(--muted); font-size: 0.9rem; }
+.actions { white-space: nowrap; text-align: right; }
+.actions .btn + .btn { margin-left: 6px; }
+
+/* Status select, coloured by value (data-status is set from JavaScript) */
+.status-select { width: auto; padding: 4px 8px; font-size: 0.85rem; font-weight: 600; border-radius: 999px; }
+.status-select[data-status="wishlist"]  { background: #f1f3f5; color: #495057; }
+.status-select[data-status="applied"]   { background: #e7f5ff; color: #1864ab; }
+.status-select[data-status="interview"] { background: #fff4e6; color: #b45309; }
+.status-select[data-status="offer"]     { background: #ebfbee; color: #2b8a3e; }
+.status-select[data-status="rejected"]  { background: #fff5f5; color: #c92a2a; }
+.status-select[data-status="withdrawn"] { background: #f1f3f5; color: #868e96; }
+
+/* Deadline highlighting */
+.deadline-badge { display: inline-block; margin-top: 2px; padding: 1px 8px; border-radius: 999px; font-size: 0.8rem; font-weight: 600; }
+.deadline-badge.soon    { background: #fff4e6; color: #b45309; }
+.deadline-badge.overdue { background: #fff5f5; color: var(--danger); }
+.deadline-badge.normal  { background: #f1f3f5; color: var(--muted); }
+
+/* Dialog form */
+dialog { border: none; border-radius: 12px; padding: 24px; width: min(520px, calc(100% - 32px)); box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2); }
+dialog::backdrop { background: rgba(15, 23, 42, 0.45); }
+dialog h2 { margin: 0 0 16px; font-size: 1.15rem; }
+.field { margin-bottom: 14px; flex: 1; }
+.field label { display: block; margin-bottom: 4px; font-size: 0.85rem; font-weight: 600; }
+.field-row { display: flex; gap: 12px; }
+.url-row { display: flex; gap: 8px; }
+.url-row .btn { white-space: nowrap; }
+.hint { margin: 6px 0 0; font-size: 0.85rem; color: var(--muted); }
+.form-error { color: var(--danger); font-size: 0.9rem; margin: 0 0 12px; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Mobile: the table turns into a list of cards. Each cell shows its label
+   (from the data-label attribute set in JavaScript). */
+@media (max-width: 720px) {
+  .toolbar { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .toolbar #search { grid-column: 1 / -1; }
+  .table, .table tbody, .table tr, .table td { display: block; width: 100%; }
+  .table { background: none; border: none; }
+  .table thead { display: none; }
+  .table tr { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 12px; padding: 6px 0; }
+  .table td { border: none; padding: 6px 14px; }
+  .table td[data-label]::before { content: attr(data-label); display: block; font-size: 0.75rem; text-transform: uppercase; color: var(--muted); }
+  .actions { text-align: left; }
+  .field-row { flex-direction: column; gap: 0; }
+  .url-row { flex-direction: column; }
+}

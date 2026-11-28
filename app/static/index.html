@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Internship Application Tracker</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="container header-inner">
+      <h1>Internship Tracker</h1>
+      <button id="add-btn" class="btn btn-primary" type="button">+ Add application</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Search, filter and sort controls. Any change reloads the list from the API. -->
+    <section class="toolbar" aria-label="Search and filters">
+      <input id="search" type="search" placeholder="Search company or role" aria-label="Search company or role">
+      <select id="filter-status" aria-label="Filter by status"></select>
+      <select id="filter-due" aria-label="Filter by deadline">
+        <option value="">Any deadline</option>
+        <option value="7">Due in 7 days</option>
+        <option value="30">Due in 30 days</option>
+      </select>
+      <select id="sort" aria-label="Sort order">
+        <option value="created">Newest first</option>
+        <option value="deadline">Deadline (soonest)</option>
+      </select>
+    </section>
+
+    <p id="page-message" class="page-message" role="status" hidden></p>
+
+    <table id="applications-table" class="table">
+      <thead>
+        <tr>
+          <th>Company / Role</th>
+          <th>Location</th>
+          <th>Deadline</th>
+          <th>Status</th>
+          <th><span class="visually-hidden">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody id="applications-body"></tbody>
+    </table>
+    <p id="empty-state" class="empty-state" hidden></p>
+  </main>
+
+  <!-- <dialog> is a built-in modal: no library needed. -->
+  <dialog id="app-dialog">
+    <form id="app-form" novalidate>
+      <h2 id="dialog-title">Add application</h2>
+
+      <!-- URL auto-fill: the markup is ready, the retrieval is added in Phase 5b. -->
+      <div class="field">
+        <label for="f-job-url">Job posting URL</label>
+        <div class="url-row">
+          <input id="f-job-url" name="job_url" type="url" placeholder="https://company.com/careers/intern">
+          <button id="fetch-btn" class="btn" type="button" disabled
+                  title="Coming in Phase 5b">Fetch job information</button>
+        </div>
+        <p id="fetch-message" class="hint" role="status" hidden></p>
+      </div>
+
+      <div class="field">
+        <label for="f-company">Company *</label>
+        <input id="f-company" name="company" type="text" maxlength="100" required>
+      </div>
+      <div class="field">
+        <label for="f-role">Position *</label>
+        <input id="f-role" name="role" type="text" maxlength="100" required>
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label for="f-location">Location</label>
+          <input id="f-location" name="location" type="text" maxlength="100">
+        </div>
+        <div class="field">
+          <label for="f-deadline">Deadline</label>
+          <input id="f-deadline" name="deadline" type="date">
+        </div>
+      </div>
+      <div class="field">
+        <label for="f-status">Status</label>
+        <select id="f-status" name="status"></select>
+      </div>
+      <div class="field">
+        <label for="f-notes">Notes</label>
+        <textarea id="f-notes" name="notes" rows="3" maxlength="2000"></textarea>
+      </div>
+
+      <p id="form-error" class="form-error" role="alert" hidden></p>
+
+      <div class="dialog-actions">
+        <button id="cancel-btn" class="btn" type="button">Cancel</button>
+        <button id="save-btn" class="btn btn-primary" type="submit">Save</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>
