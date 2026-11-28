@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.database import init_db
+from app.routers import applications
 
 
 @asynccontextmanager
@@ -14,6 +15,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Internship Application Tracker", lifespan=lifespan)
+
+app.include_router(applications.router)
 
 
 @app.get("/health")

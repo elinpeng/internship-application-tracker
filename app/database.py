@@ -28,7 +28,10 @@ def get_connection() -> sqlite3.Connection:
     """Open a new connection. Callers are responsible for closing it."""
     path = Path(get_database_path())
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path)
+    # check_same_thread=False: FastAPI may open the connection (dependency) and
+    # use it (endpoint) in different worker threads. That is safe here because
+    # each request gets its own connection and uses it sequentially.
+    conn = sqlite3.connect(path, check_same_thread=False)
     conn.row_factory = sqlite3.Row  # rows behave like dicts: row["company"]
     return conn
 
