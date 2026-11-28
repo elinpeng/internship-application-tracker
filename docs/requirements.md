@@ -72,6 +72,34 @@ One user type: a student managing their own applications. Authentication is out 
 | FR-7.2 | Database file location is configurable via the `DATABASE_PATH` environment variable. |
 | FR-7.3 | The table is created automatically on startup if missing. |
 
+### FR-8 Job information retrieval from a URL (added after Phase 3)
+The user can paste a job posting link while adding an application and click "Fetch job information". The app tries to read the posting's public metadata and pre-fills the form.
+
+| ID | Requirement |
+|----|-------------|
+| FR-8.1 | The add form has a job URL field and a "Fetch job information" button. |
+| FR-8.2 | Only four values are retrieved: company name, job position (role), location, application deadline. Nothing else is read or stored. |
+| FR-8.3 | Retrieved values fill the matching form fields. Fields the user has already typed into are not overwritten. All fields stay editable. |
+| FR-8.4 | A value that cannot be found leaves its field empty. No error is shown for individual missing values. |
+| FR-8.5 | Missing values are never guessed, inferred or invented. A value is only used if the page states it explicitly in structured metadata (see design section 13). |
+| FR-8.6 | If the whole retrieval fails (site blocks access, timeout, not an HTML page, network error, unsafe address), the UI shows one short informational message, for example "Couldn't retrieve job details automatically. Please enter them manually." The form stays usable. |
+| FR-8.7 | Manual entry is always available. The URL is optional, and the application can be saved with or without fetching. |
+| FR-8.8 | Fetching is only started by the user clicking the button. It never runs on page load or on save. |
+| FR-8.9 | The service does not bypass website restrictions: no spoofed browser headers, no retries after 401/403/429, no login, no CAPTCHA handling, no JavaScript rendering. |
+
+**Security requirements for FR-8**
+
+| ID | Requirement |
+|----|-------------|
+| SEC-1 | URL validation: only `http` and `https`, a hostname is required, no embedded credentials (`user:pass@`), maximum 2048 characters. |
+| SEC-2 | SSRF protection: the hostname is resolved and the request is refused if any resolved address is not a public internet address (loopback, private ranges, link-local such as `169.254.169.254`, multicast, reserved, unspecified). |
+| SEC-3 | Redirects are followed manually (at most 3). Every redirect target goes through SEC-1 and SEC-2 again. |
+| SEC-4 | Request timeout of 5 seconds. |
+| SEC-5 | Response size is capped (1 MB read). Only `text/html` responses are parsed. |
+| SEC-6 | The request sends an honest `User-Agent` that identifies the app, and no cookies or credentials. |
+| SEC-7 | Retrieved text is treated as untrusted. It is length-limited, validated by the same Pydantic rules as manual input, and rendered in the UI with `textContent`. |
+| SEC-8 | Error responses to the client are generic. They do not reveal why an address was blocked or any internal network details. |
+
 ## 4. API Surface (summary)
 
 | Method | Path | Purpose |
@@ -81,6 +109,7 @@ One user type: a student managing their own applications. Authentication is out 
 | GET | `/api/applications/{id}` | Retrieve one |
 | PATCH | `/api/applications/{id}` | Partial update (includes status changes) |
 | DELETE | `/api/applications/{id}` | Delete (204) |
+| POST | `/api/job-info` | Body `{"url": "..."}`. Returns `company`, `role`, `location`, `deadline` (each may be `null`) and an optional `message`. Does not save anything. |
 | GET | `/health` | Liveness/readiness check for Docker and Kubernetes |
 | GET | `/` | Serves the web UI |
 | GET | `/docs` | Auto-generated Swagger UI (built into FastAPI) |
@@ -101,7 +130,9 @@ One user type: a student managing their own applications. Authentication is out 
 
 ## 6. Out of Scope
 
-Authentication and multiple users, email reminders, file uploads, pagination, database migrations tooling, Postgres, a JavaScript framework. Several are mentioned in the README as "future improvements".
+Authentication and multiple users, email reminders, file uploads, pagination, database migrations tooling, Postgres, a JavaScript framework.
+
+For FR-8 specifically: AI or LLM extraction, browser automation (Selenium, Playwright), JavaScript-rendered pages, sites that require login (for example most of LinkedIn), crawling or scraping multiple pages, robots.txt-based crawling, proxies, caching, and background jobs. Many sites will simply return partial or no data, and that is an accepted outcome. Several are mentioned in the README as "future improvements".
 
 ## 7. Acceptance: the 10 pytest tests
 
@@ -119,5 +150,7 @@ These map directly to the CV claim: "application management, status updates, inp
 | 8 | Missing required field returns 422 | Validation |
 | 9 | Invalid status value or bad date returns 422 | Validation |
 | 10 | Get, update and delete an unknown id returns 404 | Error handling |
+
+**Tests for FR-8 (decision needed):** the CV says "10 automated API tests", so the 10 tests above stay exactly as listed and cover the CRUD API only. The URL feature has security logic (SSRF checks, metadata extraction) that is worth testing. Recommendation: put those in a separate file `tests/test_job_fetcher.py` as small unit tests with no real network access. The README would then say "10 API tests plus N unit tests for the job fetcher", which keeps the CV claim accurate. Alternative: do not test the feature automatically (not recommended for the SSRF code).
 
 Deadline filtering (FR-3.3) and `days_until_deadline` get covered inside tests 2 and 7 only if it keeps the count at 10. Otherwise they are verified manually and in the UI.

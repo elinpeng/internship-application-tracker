@@ -31,7 +31,7 @@ Each phase ends with something you can run and check. We build one phase at a ti
 - [ ] `tests/conftest.py` with temp database and `TestClient`
 - [ ] The 10 tests listed in `requirements.md` section 7
 
-**Done when:** `pytest` shows `10 passed`.
+**Done when:** `pytest` shows `10 passed`. (Phase 5b adds a separate `test_job_fetcher.py`. Keep the 10 API tests in `test_applications.py` unchanged.)
 **Explain:** fixtures, test isolation, dependency overrides, what each test proves.
 
 ## Phase 5: Web interface
@@ -42,6 +42,17 @@ Each phase ends with something you can run and check. We build one phase at a ti
 
 **Done when:** you can run the full workflow in the browser at `http://localhost:8000`.
 **Explain:** `fetch`, async/await, safe DOM updates (XSS), why UI and API share one origin.
+
+## Phase 5b: Job information retrieval from a URL (added feature)
+Built after the core web interface (Phase 5), so the form already exists.
+- [ ] `app/job_fetcher.py`: URL validation, public-IP check, fetch with timeout/size cap, manual redirects, JSON-LD `JobPosting` extraction
+- [ ] `app/routers/job_info.py`: `POST /api/job-info`, registered in `main.py`
+- [ ] Frontend: URL field, "Fetch job information" button, fill empty fields only, informational message on failure
+- [ ] `tests/test_job_fetcher.py`: unit tests with no real network (URL validation, blocked private/loopback/link-local addresses, extraction from sample HTML, missing fields stay `None`)
+- [ ] Manual check with a few real posting URLs, including one that blocks access
+
+**Done when:** a posting with JSON-LD fills the fields, a posting without it leaves them empty with no error, a blocked or invalid URL shows one short message, and `http://localhost`, `http://169.254.169.254` and `http://10.0.0.1` are refused.
+**Explain:** what SSRF is and each defence layer, why redirects are handled manually, why only structured data is used (no guessing), what DNS rebinding is and how it is mitigated, why no BeautifulSoup/Selenium/AI.
 
 ## Phase 6: Docker
 - [ ] `Dockerfile`, `.dockerignore`
@@ -68,6 +79,7 @@ Each phase ends with something you can run and check. We build one phase at a ti
 - [ ] Choose option (design.md section 11) and confirm cost
 - [ ] Create ECR repository, push image from CI using OIDC
 - [ ] Provision the cluster, apply manifests, expose a public URL
+- [ ] Require IMDSv2 with hop limit 1 on the EC2 instance (SSRF mitigation for Phase 5b)
 - [ ] Optional: deploy step in the workflow
 
 **Done when:** the app is reachable at a public AWS URL.
@@ -86,6 +98,7 @@ Each phase ends with something you can run and check. We build one phase at a ti
 | REST API with FastAPI, CRUD, JSON | 1-3 |
 | HTML/JS interface, status, filtering, deadlines, Pydantic | 2, 3, 5 |
 | 10 pytest API tests | 4 |
+| (Extra feature, not on the CV) URL job-info retrieval | 5b |
 | Docker | 6 |
 | Kubernetes | 7 |
 | GitHub Actions CI/CD | 8, 9 |

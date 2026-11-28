@@ -41,6 +41,8 @@ internship-application-tracker/
     repository.py        create/get/list/update/delete functions
     routers/
       applications.py    API endpoints
+      job_info.py        POST /api/job-info (added in Phase 5b)
+    job_fetcher.py       URL validation, SSRF checks, fetching, metadata extraction (Phase 5b)
     static/
       index.html
       styles.css
@@ -48,6 +50,7 @@ internship-application-tracker/
   tests/
     conftest.py          temp database + TestClient fixture
     test_applications.py the 10 tests
+    test_job_fetcher.py  unit tests for the URL feature (Phase 5b, no real network)
   k8s/                   deployment.yaml, service.yaml, pvc.yaml, configmap.yaml
   .github/workflows/ci.yml
   Dockerfile
@@ -114,6 +117,7 @@ Routes live under `/api` so that `/` can serve the UI without path conflicts.
 | Tests use a temp DB per test | Tests are isolated and order-independent. Overriding the `DATABASE_PATH` setting keeps production code unchanged. | |
 
 ## 7. Frontend Design
+(The job information feature is described in section 13.)
 
 Single page, no build step.
 - `app.js` has small functions: `loadApplications()`, `renderTable()`, `submitForm()`, `changeStatus()`, `deleteApplication()`.
@@ -157,6 +161,7 @@ Single page, no build step.
 Final choice is made in the AWS phase. Verify current pricing then. Remember to stop or delete resources after demos to avoid charges.
 
 ## 12. Security Notes
+(See section 13 for the URL fetching feature.)
 
 - Parameterized SQL only.
 - Input validated by Pydantic at the boundary.
@@ -164,3 +169,88 @@ Final choice is made in the AWS phase. Verify current pricing then. Remember to 
 - Non-root container.
 - No credentials in the repo. GitHub secrets and OIDC for CI.
 - No authentication in v1. The README must say the app is not meant to be exposed with sensitive data until auth is added.
+
+## 13. Job Information Retrieval (added after Phase 3, built in Phase 5b)
+
+### What it does
+The user pastes a job link, clicks "Fetch job information", and the form is pre-filled with company, role, location and deadline when the page publishes them. It is a convenience only. Manual entry always works.
+
+### Flow
+```
+Browser: click "Fetch"
+   -> POST /api/job-info {"url": "..."}
+      routers/job_info.py      Pydantic checks the request body
+      job_fetcher.fetch_job_info(url)
+         1. validate URL         (scheme, host, no credentials, length)
+         2. resolve host, refuse non-public IPs   (SSRF)
+         3. GET with 5 s timeout, 1 MB cap, honest User-Agent
+            redirects handled manually, each hop re-checked (max 3)
+         4. accept text/html only
+         5. extract JobPosting metadata
+         6. return the four fields, each str or None
+   <- 200 {"company": "...", "role": null, "location": "...", "deadline": null, "message": null}
+Browser: fills only empty form fields, shows message if any
+```
+
+### Response contract
+- `200` with the four fields and `message`.
+  - Partial success: some fields `null`, `message` is `null`. No error shown.
+  - Total failure (blocked, timeout, unsafe address, not HTML, no metadata at all): all fields `null`, `message` has one short generic sentence.
+- `422` only if the request body is malformed (missing url, not a string, too long). Pydantic handles this.
+- A fetch failure is not an HTTP error, because from the user's point of view the app worked and the website simply gave nothing. This keeps the frontend logic simple.
+- The endpoint never writes to the database. Saving still goes through `POST /api/applications`.
+
+### Extraction: simple and non-guessing
+Only one source is used: the schema.org `JobPosting` JSON-LD block (`<script type="application/ld+json">`). Many job pages publish it for Google Jobs.
+
+| Field | Source in JobPosting | Notes |
+|-------|---------------------|-------|
+| company | `hiringOrganization.name` | Not taken from `<title>` or `og:site_name`, which often name the job board instead. |
+| role | `title` | |
+| location | `jobLocation.address` parts (`addressLocality`, `addressRegion`, `addressCountry`) joined with commas. `"Remote"` only if `jobLocationType` is `TELECOMMUTE`. | |
+| deadline | `validThrough`, date part only | Parsed as a real date. If it does not parse, it stays empty. Note that `validThrough` is when the posting expires, which usually but not always equals the application deadline. The user can edit it. |
+
+Implementation uses the standard library only: `html.parser.HTMLParser` to collect the JSON-LD script text, and `json` to parse it. It handles a single object, a list, or an `@graph` wrapper. Any parsing problem for one field leaves that field `None`.
+
+Every extracted value is trimmed and length-limited. Values go through the same Pydantic limits as manual input when the user saves.
+
+### SSRF protection (Server-Side Request Forgery)
+Risk: the server makes a request to a user-supplied address. An attacker could point it at `http://localhost`, an internal service, or the AWS metadata service `http://169.254.169.254` to steal credentials.
+
+Defence layers:
+1. Allow only `http`/`https` schemes. No `file:`, `ftp:`, etc.
+2. Reject URLs with embedded credentials.
+3. Resolve the hostname with `socket.getaddrinfo`. Use Python's `ipaddress` module and refuse the request unless every resolved address has `is_global` true. This covers loopback, private, link-local, reserved and unspecified ranges, for IPv4 and IPv6.
+4. Handle redirects manually and repeat steps 1-3 on each target. Automatic redirects are disabled, because a public site could redirect to an internal address.
+5. Timeout, size cap and content-type check limit resource abuse.
+6. Generic client error messages.
+
+Known limit: DNS rebinding. A hostile DNS server could return a public address during our check and a private one when the HTTP client resolves again. Fully closing this means connecting to the validated IP directly, which adds complexity that is not justified here. Mitigations are documented instead:
+- On AWS the EC2 instance requires IMDSv2 with hop limit 1, so a request from inside a container cannot reach the metadata service. (Phase 9.)
+- The app holds no secrets and the pod has no extra IAM permissions.
+- Optional: a Kubernetes NetworkPolicy blocking egress to private ranges.
+
+### Respecting websites
+- One request per button click, made by the user's action. No crawling, no scheduling.
+- Honest `User-Agent` such as `InternshipTracker/1.0 (personal project)`. No browser impersonation.
+- A 401, 403, 429 or captcha page is treated as "blocked": we give up and show the informational message. No retries, no alternative routes.
+- No JavaScript execution, so single-page apps that load data dynamically will return nothing. That is accepted.
+- robots.txt is not checked. This is a single user-initiated page load, similar to a link preview, not automated crawling. This is a deliberate, documented choice.
+
+### Library choice
+`urllib.request` from the standard library, with a custom handler that disables automatic redirects. No `requests`/`httpx` in runtime dependencies, no BeautifulSoup. Trade-off: slightly more manual code than `requests`, but zero new dependencies and full control over redirects.
+
+### Frontend
+- URL input (also saved as `job_url`) and a "Fetch job information" button in the add form.
+- Button is disabled while the request runs ("Fetching...").
+- Result handling: for each of the four fields, if the form field is empty and a value came back, fill it. Show `message` in a small status line if present. Use `textContent`.
+- Any network failure in `fetch()` also shows the same generic message. The form is never blocked.
+
+### Decision table additions
+| Decision | Why | Trade-off |
+|----------|-----|-----------|
+| JSON-LD `JobPosting` only | Explicit structured data means no guessing. Easy to explain and test. | Many sites do not publish it, so results are often partial or empty. |
+| Standard-library HTTP and HTML parsing | No new dependencies, matches "keep it simple". | More manual code. |
+| Failure returns 200 with a message | The UI treats "no data" as a normal outcome. | Clients must read the body, not only the status code. |
+| POST with URL in body | URLs stay out of query strings and access logs. | Slightly less cacheable, irrelevant here. |
+| Fill empty fields only | Never destroys what the user typed. | Re-fetching does not refresh a field the user already filled. |
