@@ -63,5 +63,6 @@ class ApplicationOut(BaseModel):
     location: str | None
     job_url: str | None
     notes: str | None
+    days_until_deadline: int | None  # negative = overdue, null = no deadline
     created_at: datetime
     updated_at: datetime

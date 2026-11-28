@@ -1,12 +1,12 @@
 """HTTP layer: paths, status codes and error responses. No SQL here."""
 import sqlite3
-from typing import Iterator
+from typing import Iterator, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 
 from app import repository
 from app.database import get_connection
-from app.schemas import ApplicationCreate, ApplicationOut, ApplicationUpdate
+from app.schemas import ApplicationCreate, ApplicationOut, ApplicationUpdate, Status
 
 router = APIRouter(prefix="/api/applications", tags=["applications"])
 
@@ -31,8 +31,20 @@ def create_application(payload: ApplicationCreate, conn: sqlite3.Connection = De
 
 
 @router.get("", response_model=list[ApplicationOut])
-def list_applications(conn: sqlite3.Connection = Depends(get_db)):
-    return repository.list_applications(conn)
+def list_applications(
+    status: Status | None = Query(None, description="Only this status"),
+    search: str | None = Query(None, max_length=100, description="Text in company or role"),
+    due_within_days: int | None = Query(None, ge=0, le=3650, description="Deadline in the next N days"),
+    sort: Literal["created", "deadline"] = Query("created", description="Sort order"),
+    conn: sqlite3.Connection = Depends(get_db),
+):
+    return repository.list_applications(
+        conn,
+        status=status.value if status else None,
+        search=search,
+        due_within_days=due_within_days,
+        sort=sort,
+    )
 
 
 @router.get("/{app_id}", response_model=ApplicationOut)
