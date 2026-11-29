@@ -165,6 +165,8 @@ sed -i '' "s/INSTANCE_ID/i-xxxxxxxxxxxxxxxxx/" deploy/iam/github-deploy-policy.j
 aws iam create-role --role-name tracker-github-deploy --assume-role-policy-document file://deploy/iam/github-trust.json --tags $TAG
 aws iam put-role-policy --role-name tracker-github-deploy --policy-name deploy --policy-document file://deploy/iam/github-deploy-policy.json
 ```
+GitHub's newer default OIDC subject contains the numeric owner and repository ids (`repo:OWNER@OWNER_ID/REPO@REPO_ID:ref:refs/heads/main`), which cannot be spoofed by a renamed or recreated repository. The trust file already contains this repository's values. For another repository, read yours with `gh api repos/OWNER/REPO/actions/oidc/customization/sub` (field `sub_claim_prefix`).
+
 Do not commit the edited JSON files with your account id. Run `git checkout deploy/iam` afterwards, or keep the changes uncommitted. (Account ids are not secret, but it is tidier.)
 
 **C2. Tell the workflow what to use** (repository variables, not secrets: none of these values is sensitive)
@@ -172,7 +174,7 @@ Do not commit the edited JSON files with your account id. Run `git checkout depl
 gh variable set AWS_REGION --body eu-north-1
 gh variable set ECR_REPOSITORY --body internship-tracker
 gh variable set EC2_INSTANCE_ID --body i-xxxxxxxxxxxxxxxxx
-gh variable set AWS_ROLE_ARN --body arn:aws:iam::$ACCOUNT_ID:role/tracker-github-deploy
+gh variable set AWS_ROLE_ARN --body arn:aws:iam::${ACCOUNT_ID}:role/tracker-github-deploy
 gh variable set AWS_DEPLOY_ENABLED --body true      # the switch: turns the deploy job on
 ```
 
@@ -218,7 +220,7 @@ aws iam delete-role-policy --role-name tracker-ec2-role --policy-name ecr-pull
 aws iam delete-role --role-name tracker-ec2-role
 aws iam delete-role-policy --role-name tracker-github-deploy --policy-name deploy
 aws iam delete-role --role-name tracker-github-deploy
-aws iam delete-open-id-connect-provider --open-id-connect-provider-arn arn:aws:iam::$ACCOUNT_ID:oidc-provider/token.actions.githubusercontent.com
+aws iam delete-open-id-connect-provider --open-id-connect-provider-arn arn:aws:iam::${ACCOUNT_ID}:oidc-provider/token.actions.githubusercontent.com
 ```
 Then **verify that nothing chargeable is left:**
 ```

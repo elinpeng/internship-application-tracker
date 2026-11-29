@@ -8,7 +8,7 @@
       "Condition": {
         "StringEquals": {
           "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
-          "token.actions.githubusercontent.com:sub": "repo:elinpeng/internship-application-tracker:ref:refs/heads/main"
+          "token.actions.githubusercontent.com:sub": "repo:elinpeng@277726281/internship-application-tracker@1476150923:ref:refs/heads/main"
         }
       }
     }
