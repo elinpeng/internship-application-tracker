@@ -36,8 +36,12 @@ Swedish VAT of 25% may be added: about $27. At roughly 9.5-10 SEK per USD (check
 
 `t3.micro` (1 GB) would cost less but is too small for k3s plus the app, so it is not recommended.
 
-### Free Tier
-Accounts created on or after 15 July 2025 get a **Free plan**: up to $200 in credits over 6 months. EC2 `t3.small`, ECR and EBS can use these credits ([AWS Free compute](https://aws.amazon.com/free/compute/)). A Free plan account cannot spend more than its credits, which is a hard cost cap. After 6 months or when credits run out, the account closes automatically (90 days to upgrade). Older accounts use the paid plan and pay normally. Check which one you have in the Billing console before creating anything.
+### Free plan (your account)
+Your account is on the **Free plan** with $100 in credits and 182 days remaining. You can earn up to $100 more by trying services. The plan cannot charge you: it ends after 6 months or when credits run out, whichever comes first, and then the account closes (90 days to upgrade). So the roughly $22-27 for one month should be paid from credits, not from your card ([AWS: Choosing a plan](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html)). The 300 SEK limit stays as a second safety net.
+
+**Supported on your plan** (from [AWS: services in the new experience](https://docs.aws.amazon.com/accounts/latest/reference/supported-services-sign-up-new.html)): EC2 (`t3.small` is Free plan eligible, [source](https://aws.amazon.com/free/compute/)), EBS, ECR, VPC, IAM, STS, Systems Manager, CloudWatch, Budgets, Cost Explorer, Resource Groups, Service Quotas. **Not available:** IAM Identity Center and Organizations. **Restrictions to know about:** only your assigned Region (`eu-north-1`) works, and cross-Region features are not supported. A point to confirm by trying it: whether IAM allows creating the GitHub OIDC provider. Nothing in the published Free plan policies blocks it, and it is free to test.
+
+Keep the account on the Free plan. Upgrading is not needed for this project. Do not join AWS Organizations or Control Tower, which would upgrade the account automatically.
 
 ## 3. How you access the app (decision)
 
@@ -68,23 +72,39 @@ Remaining limits, accepted for a student project: no authentication in the app, 
 
 ## 5. Part A: Account, billing alerts and budget (free)
 
-1. Sign in to the AWS console. Open **Billing and Cost Management > Billing preferences**. Turn on **Free Tier usage alerts** and **Billing alerts**, and enter your email.
-2. Protect the root user: **IAM > Dashboard > Add MFA** (authenticator app). Do not create access keys for root.
-3. Create a budget: **Billing > Budgets > Create budget > Cost budget** (monthly, fixed amount).
-   - Amount: **$25**. This is about 240 SEK and leaves room below your limit. Budgets are set in USD.
-   - If an "advanced" or "cost types" section lists **Credits**, keep it unticked so the budget shows the cost before credits.
-   - Alerts (email): 50% actual, 80% actual and 100% forecasted.
-4. Also create a **zero-spend budget** (a template exists) if you are on the Free plan. It emails you when credits start being used.
-5. Create your login for the CLI with **IAM Identity Center** (free): enable it in `eu-north-1`, create a user for yourself, give it `AdministratorAccess` on your account, and turn on MFA. This gives short-lived CLI credentials instead of permanent keys.
-6. Install the tools on your Mac:
+Your account uses AWS's "new experience" with the **Free plan**. Some screens differ from older guides (for example there is no *Billing preferences* page, and IAM Identity Center is not available on this plan). Everything below works on the Free plan.
+
+1. **MFA:** turn on MFA for your sign-in (done). Never create long-lived access keys.
+2. **Budgets:** a monthly cost budget of $25 with alerts at 50% actual, 80% actual and 100% forecasted, plus a zero-spend budget (done). Budgets are free.
+3. **Check your Region:** open <https://settings.aws.com> > **Project** > **Additional info**. On the new experience AWS fixes the Region from your contact address, and it must show **Europe (Stockholm) `eu-north-1`**. We only ever use that Region.
+4. **Install the CLI** (version 2.32.0 or newer is required for `aws login`):
    ```
    brew install awscli
    brew install --cask session-manager-plugin
-   aws configure sso            # follow the prompts, name the profile "tracker"
-   export AWS_PROFILE=tracker AWS_REGION=eu-north-1
-   aws sts get-caller-identity  # shows your account id
+   aws --version
    ```
-   Keep `AWS_PROFILE` and `AWS_REGION` set in every terminal you use for the steps below.
+5. **Sign in from the terminal with your console login** (temporary credentials, no access keys, valid up to 12 hours and refreshed automatically):
+   ```
+   aws login --profile tracker
+   ```
+   A browser opens. Sign in as usual and approve. If asked for a default Region, enter `eu-north-1`. Then, in every terminal you use:
+   ```
+   export AWS_PROFILE=tracker AWS_REGION=eu-north-1
+   aws sts get-caller-identity       # shows your account id
+   ```
+   To end a session: `aws logout --profile tracker`. When the 12 hours expire, run `aws login --profile tracker` again.
+   *If `aws login` does not work for your account type*, tell me the exact error. Fallbacks that avoid IAM Identity Center: an IAM user with the `SignInLocalDevelopmentAccess` policy, or AWS CloudShell in the browser for everything except the SSM tunnel.
+
+### Preflight checks (read-only, free)
+Run these before Part B. They confirm the Free plan allows what we need.
+```
+aws ec2 describe-vpcs --filters Name=isDefault,Values=true --query 'Vpcs[].VpcId'        # a default VPC must exist
+aws service-quotas get-service-quota --service-code ec2 --quota-code L-1216C47A --query 'Quota.Value'   # must be 2 or more (t3.small has 2 vCPUs)
+aws ecr describe-repositories                                                            # empty list = ECR works
+aws iam list-roles --query 'Roles[].RoleName'                                            # IAM works
+aws ssm describe-instance-information                                                    # empty list = SSM works
+```
+If the vCPU quota is 1, `t3.small` cannot start. In that case we request an increase in **Service Quotas** (free) or stop and rethink before spending anything.
 
 ## 6. Part B: Create the resources (PAID: needs your approval first)
 
