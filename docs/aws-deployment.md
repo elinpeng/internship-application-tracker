@@ -24,13 +24,13 @@ Region: `eu-north-1` (Stockholm). All resources are tagged `Project=internship-t
 
 | Item | Estimate per month | Source |
 |------|-------------------|--------|
-| EC2 `t3.small` (2 vCPU, 2 GB), about $0.0216/hour on demand | about $15.80 | third-party price aggregator ([doit.com](https://www.doit.com/compute/compute/aws/eu-north-1/t3.small)). Confirm in the [AWS Pricing Calculator](https://calculator.aws/). |
-| Public IPv4 address, $0.005/hour | about $3.65 | [AWS blog](https://aws.amazon.com/blogs/aws/new-aws-public-ipv4-address-charge-public-ip-insights/) |
-| EBS gp3 disk, 20 GB, roughly $0.08 per GB-month | about $1.60-2 | [AWS docs](https://docs.aws.amazon.com/emr/latest/ManagementGuide/emr-plan-storage-compare-volume-types.html) (generic price, eu-north-1 may differ slightly) |
-| ECR storage, $0.10 per GB-month, under 1 GB | under $0.10 | [Hykell guide](https://hykell.com/knowledge-base/aws-ecr-pricing-guide/) |
+| EC2 `t3.small` (2 vCPU, 2 GB): $0.0216/hour x 730 | $15.77 | AWS Price List API, `eu-north-1`, Linux, checked through the CLI |
+| Public IPv4 address: $0.005/hour x 730 | $3.65 | AWS Price List API |
+| EBS gp3 disk, 20 GB x $0.0836 | $1.67 | AWS Price List API |
+| ECR storage, $0.10 per GB-month, under 1 GB | under $0.10 | AWS Price List API |
 | Data transfer out: first 100 GB per month is free | about $0 | [AWS blog](https://aws.amazon.com/blogs/aws/free-data-transfer-out-to-internet-when-moving-out-of-aws/) |
 | SSM, IAM, OIDC, AWS Budgets (basic) | $0 | [AWS Budgets pricing](https://aws.amazon.com/aws-cost-management/aws-budgets/pricing/) |
-| **Total** | **about $21-22 (before tax)** | |
+| **Total** | **about $21.2 before tax, about $26.5 with 25% VAT** | |
 
 Swedish VAT of 25% may be added: about $27. At roughly 9.5-10 SEK per USD (check today's rate) that is about 260-270 SEK, which is inside your 300 SEK target but without much margin. Reduce the risk by deleting everything on day 30, and by making sure no second instance, extra volume or Elastic IP exists.
 
