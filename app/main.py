@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.database import init_db
-from app.routers import applications
+from app.routers import applications, job_info
 
 
 @asynccontextmanager
@@ -23,6 +23,7 @@ STATIC_DIR = Path(__file__).parent / "static"
 app = FastAPI(title="Internship Application Tracker", lifespan=lifespan)
 
 app.include_router(applications.router)
+app.include_router(job_info.router)
 
 
 @app.get("/health")

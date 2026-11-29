@@ -53,13 +53,12 @@
     <form id="app-form" novalidate>
       <h2 id="dialog-title">Add application</h2>
 
-      <!-- URL auto-fill: the markup is ready, the retrieval is added in Phase 5b. -->
+      <!-- URL auto-fill: optional. The form can always be filled in manually. -->
       <div class="field">
         <label for="f-job-url">Job posting URL</label>
         <div class="url-row">
           <input id="f-job-url" name="job_url" type="url" placeholder="https://company.com/careers/intern">
-          <button id="fetch-btn" class="btn" type="button" disabled
-                  title="Coming in Phase 5b">Fetch job information</button>
+          <button id="fetch-btn" class="btn" type="button">Fetch job information</button>
         </div>
         <p id="fetch-message" class="hint" role="status" hidden></p>
       </div>

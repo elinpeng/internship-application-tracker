@@ -200,6 +200,7 @@ function openDialog(app) {
   $("f-notes").value = app?.notes ?? "";
   $("f-status").value = app?.status ?? "wishlist";
   showFormError("");
+  showFetchMessage("");
   $("app-dialog").showModal();
 }
 
@@ -239,6 +240,49 @@ async function saveApplication(event) {
   }
 }
 
+// ---------- Job information from a URL ----------
+
+const FETCH_FAILED = "Couldn't retrieve job details automatically. Please enter them manually.";
+
+function showFetchMessage(message) {
+  $("fetch-message").textContent = message || "";
+  $("fetch-message").hidden = !message;
+}
+
+/** Ask the server to read the posting, then fill only the fields that are still empty. */
+async function fetchJobInfo() {
+  const url = $("f-job-url").value.trim();
+  if (!url) {
+    showFetchMessage("Paste a job posting URL first, or fill in the details manually.");
+    return;
+  }
+
+  const button = $("fetch-btn");
+  button.disabled = true;
+  button.textContent = "Fetching...";
+  showFetchMessage("");
+  try {
+    // POST with the URL in the body keeps it out of query strings and server logs.
+    const info = await request("POST", "/api/job-info", { url });
+    const fields = { company: "f-company", role: "f-role", location: "f-location", deadline: "f-deadline" };
+    let filled = false;
+    for (const [key, inputId] of Object.entries(fields)) {
+      const input = $(inputId);
+      if (info[key] && !input.value.trim()) { // never overwrite what the user typed
+        input.value = info[key];
+        filled = true;
+      }
+    }
+    // A missing single value is not an error, so nothing is said about it.
+    showFetchMessage(info.message || (filled ? "Job details added. Please review them." : ""));
+  } catch (error) {
+    showFetchMessage(FETCH_FAILED); // network down, server error, malformed request...
+  } finally {
+    button.disabled = false;
+    button.textContent = "Fetch job information";
+  }
+}
+
 // ---------- Startup ----------
 
 function debounce(fn, ms) {
@@ -258,7 +302,7 @@ function init() {
   $("search").addEventListener("input", debounce(loadApplications, 300));
   ["filter-status", "filter-due", "sort"].forEach((id) => $(id).addEventListener("change", loadApplications));
 
-  // Phase 5b: enable #fetch-btn and call POST /api/job-info here.
+  $("fetch-btn").addEventListener("click", fetchJobInfo);
 
   loadApplications();
 }
