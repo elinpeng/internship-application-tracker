@@ -282,14 +282,124 @@ def _location(posting: dict) -> str | None:
     return None
 
 
+# --- Deadline: validThrough first, then an explicit sentence in the description ---
+
+_MONTHS = {
+    # Swedish and English month names. Only full names, to avoid false matches.
+    "januari": 1, "februari": 2, "mars": 3, "april": 4, "maj": 5, "juni": 6, "juli": 7,
+    "augusti": 8, "september": 9, "oktober": 10, "november": 11, "december": 12,
+    "january": 1, "february": 2, "march": 3, "may": 5, "june": 6, "july": 7,
+    "august": 8, "october": 10,
+}
+_MONTH_NAMES = "|".join(sorted(_MONTHS, key=len, reverse=True))
+
+# Phrases that explicitly introduce an application deadline.
+_DEADLINE_PHRASE_RE = re.compile(
+    r"sista\s+ansökningsdag(?:en)?|sista\s+ansökningsdatum|ansök\s+senast|"
+    r"application\s+deadline|closing\s+date|deadline\s+to\s+apply|apply\s+by",
+    re.IGNORECASE,
+)
+
+# Three date shapes: 2026-11-30 | 30 november [2026] | November 30[, 2026]
+_DATE_RE = re.compile(
+    rf"""
+    (?P<y1>\d{{4}})-(?P<m1>\d{{2}})-(?P<d1>\d{{2}})
+    |
+    (?P<d2>\d{{1,2}})(?::[ea]|st|nd|rd|th)?\s+(?:of\s+)?(?P<mon2>{_MONTH_NAMES})\b(?:,?\s+(?P<y2>\d{{4}}))?
+    |
+    (?P<mon3>{_MONTH_NAMES})\s+(?P<d3>\d{{1,2}})(?:st|nd|rd|th)?\b(?:,?\s+(?P<y3>\d{{4}}))?
+    """,
+    re.IGNORECASE | re.VERBOSE,
+)
+
+MAX_GAP_CHARS = 40  # how much text may sit between the phrase and the date ("är den", ": ", " is ")
+MAX_DAYS_AFTER_POSTED = 180  # a year-less date must fall within this window after datePosted
+
+
+class _TextCollector(HTMLParser):
+    """Turns an HTML fragment (the job description) into plain text."""
+
+    def __init__(self):
+        super().__init__()
+        self.parts: list[str] = []
+
+    def handle_data(self, data):
+        self.parts.append(data)
+
+
+def _plain_text(html_fragment: str) -> str:
+    collector = _TextCollector()
+    try:
+        collector.feed(html_fragment)
+    except Exception:
+        return ""
+    return re.sub(r"\s+", " ", " ".join(collector.parts)).strip()
+
+
+def _posted_date(posting: dict) -> date | None:
+    value = posting.get("datePosted")
+    if isinstance(value, str) and re.match(r"\d{4}-\d{2}-\d{2}", value):
+        try:
+            return date.fromisoformat(value[:10])
+        except ValueError:
+            return None
+    return None
+
+
+def _date_from_match(match: re.Match, posted: date | None) -> date | None:
+    """Build a real date from a regex match, or None if it cannot be done reliably."""
+    g = match.groupdict()
+    try:
+        if g["y1"]:
+            return date(int(g["y1"]), int(g["m1"]), int(g["d1"]))
+        day = int(g["d2"] or g["d3"])
+        month = _MONTHS[(g["mon2"] or g["mon3"]).lower()]
+        year = g["y2"] or g["y3"]
+        if year:
+            return date(int(year), month, day)  # the text states the year
+        # No year in the text. The only reliable anchor is the posting date: a
+        # deadline cannot come before the job was posted. Without datePosted we
+        # do not guess (today's date would be wrong for old cached pages).
+        if posted is None:
+            return None
+        candidate = date(posted.year, month, day)
+        if candidate < posted:
+            candidate = date(posted.year + 1, month, day)
+        if (candidate - posted).days > MAX_DAYS_AFTER_POSTED:
+            return None  # too far away to be sure which year was meant
+        return candidate
+    except ValueError:  # impossible dates such as 31 november
+        return None
+
+
+def _deadline_from_text(posting: dict) -> str | None:
+    """Find a date in the description, only right after an explicit deadline phrase."""
+    description = posting.get("description")
+    if not isinstance(description, str):
+        return None
+    text = _plain_text(description)
+    posted = _posted_date(posting)
+
+    for phrase in _DEADLINE_PHRASE_RE.finditer(text):
+        window = text[phrase.end(): phrase.end() + MAX_GAP_CHARS + 30]
+        # Stay inside the same sentence: "...innan sista ansökningsdag. Så vänta" must not reach later dates.
+        window = re.split(r"[!?]|\.\s", window)[0]
+        match = _DATE_RE.search(window)
+        if match and match.start() <= MAX_GAP_CHARS:
+            found = _date_from_match(match, posted)
+            if found:
+                return found.isoformat()
+    return None
+
+
 def _deadline(posting: dict) -> str | None:
     value = posting.get("validThrough")
-    if not isinstance(value, str) or not re.match(r"\d{4}-\d{2}-\d{2}", value):
-        return None
-    try:
-        return date.fromisoformat(value[:10]).isoformat()  # rejects impossible dates
-    except ValueError:
-        return None
+    if isinstance(value, str) and re.match(r"\d{4}-\d{2}-\d{2}", value):
+        try:
+            return date.fromisoformat(value[:10]).isoformat()  # rejects impossible dates
+        except ValueError:
+            pass
+    return _deadline_from_text(posting)
 
 
 def extract_job_info(html: str) -> dict:

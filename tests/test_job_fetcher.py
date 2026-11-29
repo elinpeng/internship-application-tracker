@@ -265,3 +265,51 @@ def test_failure_reason_is_logged_but_not_returned(monkeypatch, caplog):
     assert "403" not in result["message"]
     assert "FetchBlocked" in caplog.text and "example.com" in caplog.text
     assert "token=abc" not in caplog.text  # only the hostname is logged
+
+
+# --- Deadline fallback: explicit phrases in the description -----------------
+
+def deadline_from_description(description: str, posted: str | None = "2026-11-27T09:47:18+01:00", **extra):
+    posting = {"@type": "JobPosting", "title": "X", "description": description, **extra}
+    if posted:
+        posting["datePosted"] = posted
+    return extract_job_info(page(posting))["deadline"]
+
+
+@pytest.mark.parametrize("description, expected", [
+    ("<p>Sista ansökningsdagen är den 30 november.</p>", "2026-11-30"),  # year from datePosted
+    ("<p>Sista ansökningsdag: 30 november 2026</p>", "2026-11-30"),
+    ("<p>Sista ansökningsdagen är den<strong> 2026-12-20.</strong></p>", "2026-12-20"),
+    ("<p>Sista ansökningsdatum: 30:e november</p>", "2026-11-30"),
+    ("<p>Ansök senast den 5 januari</p>", "2027-01-05"),  # rolls into next year after datePosted
+    ("<p>Application deadline: December 15, 2026</p>", "2026-12-15"),
+    ("<p>Closing date is 15th of December 2026.</p>", "2026-12-15"),
+    ("<p>Apply by December 15</p>", "2026-12-15"),
+    ("<p>Tjänsten kan tillsättas innan sista ansökningsdag. Så vänta inte! Sista ansökningsdagen är 2026-12-20.</p>",
+     "2026-12-20"),  # first phrase has no date in its own sentence, the second does
+])
+def test_deadline_is_read_from_explicit_phrase(description, expected):
+    assert deadline_from_description(description) == expected
+
+
+@pytest.mark.parametrize("description, posted", [
+    ("<p>Sista ansökningsdagen är den 30 november.</p>", None),  # no year and no datePosted: no guessing
+    ("<p>Sista ansökningsdagen är den 31 november 2026.</p>", "2026-11-27"),  # impossible date
+    ("<p>Sista ansökningsdagen är den 20 november.</p>", "2026-11-27"),  # would be a year away: ambiguous
+    ("<p>Tjänsten startar den 1 december 2026.</p>", "2026-11-27"),  # a date, but not a deadline
+    ("<p>Intervjuer sker 15 december. Sista ansökningsdag meddelas senare.</p>", "2026-11-27"),
+    ("<p>Sista ansökningsdagen är snart.</p>", "2026-11-27"),
+])
+def test_deadline_is_left_empty_when_not_reliable(description, posted):
+    assert deadline_from_description(description, posted=posted) is None
+
+
+def test_valid_through_wins_over_description_text():
+    result = deadline_from_description("<p>Sista ansökningsdagen är 2026-12-20.</p>", validThrough="2027-01-10T00:00:00Z")
+    assert result == "2027-01-10"
+
+
+def test_deadline_phrases_outside_the_job_description_are_ignored():
+    html = ('<html><body><p>Sista ansökningsdagen är 2026-12-20.</p>'
+            + page({"@type": "JobPosting", "title": "X", "description": "<p>No dates here</p>"}) + "</body></html>")
+    assert extract_job_info(html)["deadline"] is None
