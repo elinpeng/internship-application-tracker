@@ -113,7 +113,7 @@ Routes live under `/api` so that `/` can serve the UI without path conflicts.
 | `Status` enum plus DB CHECK | Validation at the API boundary, and a second guard in the database. | Adding a status needs a schema change. |
 | Static UI served by FastAPI | One image, one deployment, no CORS setup. | Not the pattern for large frontends. |
 | `DATABASE_PATH` env var | Same image works locally, in tests (temp file) and in Kubernetes (mounted volume). Follows the twelve-factor config principle. | |
-| SQLite in Kubernetes: 1 replica + PVC, `Recreate` strategy | SQLite is a single file and does not support concurrent writers across pods. | No horizontal scaling. Postgres (RDS) is the documented upgrade path. |
+| SQLite in Kubernetes: 1 replica + PVC, `Recreate` strategy | A deliberate fit for this project's storage model: one SQLite file on one ReadWriteOnce volume, so only one Pod may write to it. This is a choice for this setup, not a general limit of SQLite. | No horizontal scaling. Postgres (RDS) is the documented upgrade path. |
 | Tests use a temp DB per test | Tests are isolated and order-independent. Overriding the `DATABASE_PATH` setting keeps production code unchanged. | |
 
 ## 7. Frontend Design
@@ -245,10 +245,10 @@ One small runtime dependency was added: `certifi`, a bundle of trusted root cert
 The reason for a failed fetch is written to the server log (hostname only, never the full URL or query string) and is not returned to the browser. Look for `Job info fetch failed for host=...` lines in the uvicorn output.
 
 ### Known limits found while testing real sites
-- Pages rendered by JavaScript (for example Ericsson's careers site) contain no job data in the HTML. Reading them would need browser automation, which is out of scope.
-- Some sites answer automated requests with 403 (for example `www.ericsson.com`). This is respected and not worked around.
+- Support varies by page, even within one site: some job posting pages publish `JobPosting` metadata and fill in correctly, while others render their job data with JavaScript and contain none in the HTML. Reading those would need browser automation, which is out of scope.
+- Some sites answer automated requests with 403. This is respected and not worked around.
 - Only individual job pages work, not list or home pages.
-- No meta-tag fallback: `og:title`, `<title>` and `og:site_name` do not state company, role, location or deadline explicitly. On job boards they name the board, and on career sites they often hold generic text such as "Careers at Ericsson". Using them would mean guessing.
+- No meta-tag fallback: `og:title`, `<title>` and `og:site_name` do not state company, role, location or deadline explicitly. On job boards they name the board, and on career sites they often hold generic text such as "Careers at <Company>". Using them would mean guessing.
 
 ### Frontend
 - URL input (also saved as `job_url`) and a "Fetch job information" button in the add form.

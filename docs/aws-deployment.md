@@ -75,7 +75,7 @@ Remaining limits, accepted for a student project: no authentication in the app, 
 Your account uses AWS's "new experience" with the **Free plan**. Some screens differ from older guides (for example there is no *Billing preferences* page, and IAM Identity Center is not available on this plan). Everything below works on the Free plan.
 
 1. **MFA:** turn on MFA for your sign-in (done). Never create long-lived access keys.
-2. **Budgets:** a monthly cost budget of $25 with alerts at 50% actual, 80% actual and 100% forecasted, plus a zero-spend budget (done). Budgets are free.
+2. **Budgets:** a monthly cost budget of $25 with alerts at 85% actual, 100% actual and 100% forecasted, plus a separate zero-spend budget (done). Budgets are free.
 3. **Check your Region:** open <https://settings.aws.com> > **Project** > **Additional info**. On the new experience AWS fixes the Region from your contact address, and it must show **Europe (Stockholm) `eu-north-1`**. We only ever use that Region.
 4. **Install the CLI** (version 2.32.0 or newer is required for `aws login`):
    ```
@@ -155,7 +155,7 @@ aws ec2 run-instances --image-id $AMI_ID --instance-type t3.small --iam-instance
 ```
 Save the instance id. After about 3 minutes it should appear as managed: `aws ssm describe-instance-information --query 'InstanceInformationList[].[InstanceId,PingStatus]'` (expect `Online`). Check that k3s is up with the `aws ssm send-command` or the SSM session in Part D.
 
-## 7. Part C: Continuous delivery with GitHub Actions
+## 7. Part C: Continuous deployment with GitHub Actions
 
 **C1. Let GitHub sign in to AWS** (free)
 ```

@@ -66,7 +66,7 @@ jobs:
       - name: Show container user
         run: docker exec tracker whoami      # expected: appuser (not root)
 
-  # Continuous delivery. Skipped until the repository variable AWS_DEPLOY_ENABLED is
+  # Continuous deployment. Skipped until the repository variable AWS_DEPLOY_ENABLED is
   # set to "true" (see docs/aws-deployment.md), and never runs for pull requests.
   deploy:
     name: Deploy to AWS

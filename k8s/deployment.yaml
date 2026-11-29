@@ -7,7 +7,8 @@ metadata:
   labels:
     app: internship-tracker
 spec:
-  # SQLite is a single file and cannot safely be written by several Pods at once.
+  # One replica by design: the data is a single SQLite file on one ReadWriteOnce volume,
+  # so only one Pod should ever write to it. (A client-server database would not need this.)
   replicas: 1
   # Recreate = stop the old Pod BEFORE starting the new one. The default
   # (RollingUpdate) would run two Pods at the same time during an update,
