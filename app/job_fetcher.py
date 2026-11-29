@@ -12,8 +12,10 @@ explicitly. Everything else stays None.
 import http.client
 import ipaddress
 import json
+import logging
 import re
 import socket
+import ssl
 import time
 import urllib.error
 import urllib.request
@@ -22,6 +24,10 @@ from datetime import date
 from html import unescape
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit
+
+import certifi
+
+logger = logging.getLogger(__name__)
 
 TIMEOUT_SECONDS = 5  # per network operation
 TOTAL_SECONDS = 10  # whole download, protects against servers that send data very slowly
@@ -115,9 +121,25 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def _ssl_context() -> ssl.SSLContext:
+    """TLS settings: certificates AND hostnames are always verified.
+
+    The trusted root certificates come from the certifi package instead of the
+    operating system. Python from python.org on macOS ships without usable
+    system certificates, which made every HTTPS request fail with
+    CERTIFICATE_VERIFY_FAILED. Using certifi makes the app behave the same on
+    a laptop, in Docker and in Kubernetes. Verification is NOT disabled.
+    """
+    return ssl.create_default_context(cafile=certifi.where())
+
+
 # ProxyHandler({}) ignores proxy environment variables, so nothing can route
 # around our address checks. No cookie handler is installed: no cookies are sent.
-_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
+_opener = urllib.request.build_opener(
+    urllib.request.ProxyHandler({}),
+    _NoRedirect,
+    urllib.request.HTTPSHandler(context=_ssl_context()),
+)
 
 
 def _open_once(url: str) -> RawResponse:
@@ -247,7 +269,11 @@ def _location(posting: dict) -> str | None:
         if isinstance(country, dict):
             country = country.get("name")
         parts = [_clean(address.get("addressLocality")), _clean(address.get("addressRegion")), _clean(country)]
-        joined = ", ".join(p for p in parts if p)
+        unique = []  # "Göteborg, Göteborg" -> "Göteborg" (same text repeated, nothing added)
+        for part in parts:
+            if part and part.casefold() not in [u.casefold() for u in unique]:
+                unique.append(part)
+        joined = ", ".join(unique)
         if joined:
             return _clean(joined)
     # The page explicitly declares the job as remote.
@@ -299,10 +325,15 @@ def fetch_job_info(url: str) -> dict:
     empty = {"company": None, "role": None, "location": None, "deadline": None}
     try:
         info = extract_job_info(download_html(url))
-    except (JobFetchError, OSError, ValueError, http.client.HTTPException):
-        # The real reason is deliberately not sent to the user (it could reveal
-        # details about our network). Only one generic sentence is returned.
+    except (JobFetchError, OSError, ValueError, http.client.HTTPException) as error:
+        # The real reason is deliberately NOT sent to the user (it could reveal
+        # details about our network). It goes to the server log instead, so
+        # the developer can diagnose it. Only the hostname is logged.
+        host = urlsplit(url.strip()).hostname if isinstance(url, str) else None
+        logger.warning("Job info fetch failed for host=%s: %s: %s", host, type(error).__name__, error)
         return {**empty, "message": GENERIC_FAILURE}
 
     message = None if any(info.values()) else NOTHING_FOUND
+    if message:
+        logger.info("No JobPosting metadata found for host=%s", urlsplit(url.strip()).hostname)
     return {**info, "message": message}

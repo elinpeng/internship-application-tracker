@@ -229,3 +229,39 @@ def test_malformed_json_and_overlong_values_are_ignored():
 def test_html_entities_and_whitespace_are_cleaned():
     posting = {**FULL_POSTING, "title": "  R&amp;D \n Intern  "}
     assert extract_job_info(page(posting))["role"] == "R&D Intern"
+
+
+def test_duplicate_location_parts_are_collapsed():
+    posting = {"@type": "JobPosting", "title": "X", "jobLocation": {
+        "address": {"addressLocality": "Göteborg", "addressRegion": "Göteborg", "addressCountry": "SE"}}}
+    assert extract_job_info(page(posting))["location"] == "Göteborg, SE"
+
+
+def test_job_location_list_uses_first_location():
+    posting = {"@type": "JobPosting", "title": "X", "jobLocation": [
+        {"address": {"addressLocality": "Farsta", "addressCountry": "SE"}},
+        {"address": {"addressLocality": "Lund"}}]}
+    assert extract_job_info(page(posting))["location"] == "Farsta, SE"
+
+
+def test_tls_certificate_and_hostname_checks_stay_enabled():
+    import ssl
+
+    context = job_fetcher._ssl_context()
+
+    assert context.verify_mode == ssl.CERT_REQUIRED
+    assert context.check_hostname is True
+    assert context.cert_store_stats()["x509_ca"] > 0  # trusted root certificates are loaded
+
+
+def test_failure_reason_is_logged_but_not_returned(monkeypatch, caplog):
+    fake_dns(monkeypatch, "8.8.8.8")
+    monkeypatch.setattr(job_fetcher, "_open_once", lambda url: RawResponse(status=403))
+
+    with caplog.at_level("WARNING", logger="app.job_fetcher"):
+        result = fetch_job_info("https://example.com/secret/path?token=abc")
+
+    assert result["message"] == GENERIC_FAILURE
+    assert "403" not in result["message"]
+    assert "FetchBlocked" in caplog.text and "example.com" in caplog.text
+    assert "token=abc" not in caplog.text  # only the hostname is logged

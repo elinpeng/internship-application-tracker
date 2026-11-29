@@ -238,7 +238,18 @@ Known limit: DNS rebinding. A hostile DNS server could return a public address d
 - robots.txt is not checked. This is a single user-initiated page load, similar to a link preview, not automated crawling. This is a deliberate, documented choice.
 
 ### Library choice
-`urllib.request` from the standard library, with a custom handler that disables automatic redirects. No `requests`/`httpx` in runtime dependencies, no BeautifulSoup. Trade-off: slightly more manual code than `requests`, but zero new dependencies and full control over redirects.
+`urllib.request` from the standard library, with a custom handler that disables automatic redirects. No `requests`/`httpx` in runtime dependencies, no BeautifulSoup. Trade-off: slightly more manual code than `requests`, but full control over redirects.
+
+One small runtime dependency was added: `certifi`, a bundle of trusted root certificates. Python installed from python.org on macOS has no usable system certificates, so every HTTPS fetch failed with `CERTIFICATE_VERIFY_FAILED`. Certificate and hostname verification stay enabled; only the source of trusted roots changed. This also makes behavior identical on a laptop, in Docker and in Kubernetes.
+
+### Diagnosing failures
+The reason for a failed fetch is written to the server log (hostname only, never the full URL or query string) and is not returned to the browser. Look for `Job info fetch failed for host=...` lines in the uvicorn output.
+
+### Known limits found while testing real sites
+- Pages rendered by JavaScript (for example Ericsson's careers site) contain no job data in the HTML. Reading them would need browser automation, which is out of scope.
+- Some sites answer automated requests with 403 (for example `www.ericsson.com`). This is respected and not worked around.
+- Only individual job pages work, not list or home pages.
+- No meta-tag fallback: `og:title`, `<title>` and `og:site_name` do not state company, role, location or deadline explicitly. On job boards they name the board, and on career sites they often hold generic text such as "Careers at Ericsson". Using them would mean guessing.
 
 ### Frontend
 - URL input (also saved as `job_url`) and a "Fetch job information" button in the add form.
