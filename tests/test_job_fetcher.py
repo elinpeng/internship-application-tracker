@@ -74,13 +74,13 @@ def fake_dns(monkeypatch, *addresses):
 def test_host_resolving_to_private_address_is_refused(monkeypatch):
     fake_dns(monkeypatch, "10.0.0.5")
     with pytest.raises(UnsafeURLError):
-        job_fetcher.ensure_public_host("internal.example.com")
+        job_fetcher.resolve_public_address("internal.example.com")
 
 
 def test_host_with_one_private_address_among_public_ones_is_refused(monkeypatch):
     fake_dns(monkeypatch, "8.8.8.8", "127.0.0.1")
     with pytest.raises(UnsafeURLError):
-        job_fetcher.ensure_public_host("mixed.example.com")
+        job_fetcher.resolve_public_address("mixed.example.com")
 
 
 @pytest.mark.parametrize("url", [
@@ -88,7 +88,7 @@ def test_host_with_one_private_address_among_public_ones_is_refused(monkeypatch)
     "http://10.0.0.1/", "http://[::1]/", "http://2130706433/",  # 2130706433 is 127.0.0.1 in disguise
 ])
 def test_fetch_never_sends_a_request_to_unsafe_addresses(monkeypatch, url):
-    def must_not_be_called(_url):
+    def must_not_be_called(_url, _ip):
         raise AssertionError("an HTTP request was made to an unsafe address")
 
     monkeypatch.setattr(job_fetcher, "_open_once", must_not_be_called)
@@ -109,7 +109,7 @@ def test_redirect_to_private_address_is_blocked(monkeypatch):
 
     requested = []
 
-    def fake_open(url):
+    def fake_open(url, ip):
         requested.append(url)
         return RawResponse(status=302, location="http://127.0.0.1/admin")
 
@@ -124,7 +124,7 @@ def test_redirect_to_private_address_is_blocked(monkeypatch):
 
 def test_too_many_redirects_gives_up(monkeypatch):
     fake_dns(monkeypatch, "8.8.8.8")
-    monkeypatch.setattr(job_fetcher, "_open_once", lambda url: RawResponse(status=301, location="/again"))
+    monkeypatch.setattr(job_fetcher, "_open_once", lambda url, ip: RawResponse(status=301, location="/again"))
 
     assert fetch_job_info("https://example.com/")["message"] == GENERIC_FAILURE
 
@@ -133,7 +133,7 @@ def test_too_many_redirects_gives_up(monkeypatch):
 
 def serve(monkeypatch, response: RawResponse):
     fake_dns(monkeypatch, "8.8.8.8")
-    monkeypatch.setattr(job_fetcher, "_open_once", lambda url: response)
+    monkeypatch.setattr(job_fetcher, "_open_once", lambda url, ip: response)
 
 
 def html_response(body: str) -> RawResponse:
@@ -156,7 +156,7 @@ def test_non_html_response_is_rejected(monkeypatch):
 def test_network_error_gives_generic_message(monkeypatch):
     fake_dns(monkeypatch, "8.8.8.8")
 
-    def timeout(_url):
+    def timeout(_url, _ip):
         raise TimeoutError("timed out")
 
     monkeypatch.setattr(job_fetcher, "_open_once", timeout)
@@ -256,7 +256,7 @@ def test_tls_certificate_and_hostname_checks_stay_enabled():
 
 def test_failure_reason_is_logged_but_not_returned(monkeypatch, caplog):
     fake_dns(monkeypatch, "8.8.8.8")
-    monkeypatch.setattr(job_fetcher, "_open_once", lambda url: RawResponse(status=403))
+    monkeypatch.setattr(job_fetcher, "_open_once", lambda url, ip: RawResponse(status=403))
 
     with caplog.at_level("WARNING", logger="app.job_fetcher"):
         result = fetch_job_info("https://example.com/secret/path?token=abc")
@@ -313,3 +313,62 @@ def test_deadline_phrases_outside_the_job_description_are_ignored():
     html = ('<html><body><p>Sista ansökningsdagen är 2026-12-20.</p>'
             + page({"@type": "JobPosting", "title": "X", "description": "<p>No dates here</p>"}) + "</body></html>")
     assert extract_job_info(html)["deadline"] is None
+
+
+# --- DNS rebinding protection: connect to the checked address ---------------
+
+def test_connection_goes_to_the_validated_ip_without_a_second_dns_lookup(monkeypatch):
+    import http.server
+    import threading
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        seen_host = None
+
+        def do_GET(self):
+            Handler.seen_host = self.headers["Host"]
+            body = b"<html>hello</html>"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    real_getaddrinfo = socket.getaddrinfo
+
+    def no_hostname_lookups(host, *args, **kwargs):
+        if host == "rebind.invalid":
+            raise AssertionError("the hostname was looked up again while connecting")
+        return real_getaddrinfo(host, *args, **kwargs)  # an IP literal is only parsed, not looked up
+
+    monkeypatch.setattr(job_fetcher.socket, "getaddrinfo", no_hostname_lookups)
+    try:
+        # "rebind.invalid" cannot be resolved by any DNS server. The request only
+        # works because _open_once connects straight to the IP it was given.
+        raw = job_fetcher._open_once(f"http://rebind.invalid:{server.server_port}/job?x=1", "127.0.0.1")
+    finally:
+        server.shutdown()
+
+    assert raw.status == 200 and raw.body == b"<html>hello</html>"
+    assert Handler.seen_host == f"rebind.invalid:{server.server_port}"  # the real hostname is still sent
+
+
+def test_dns_answer_is_used_once_per_hop(monkeypatch):
+    """The address that passed the safety check is the one that gets connected to."""
+    answers = iter([("8.8.8.8",), ("127.0.0.1",)])  # a rebinding server: public first, private second
+
+    def rebinding_dns(*args, **kwargs):
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (next(answers)[0], 0))]
+
+    used = []
+    monkeypatch.setattr(job_fetcher.socket, "getaddrinfo", rebinding_dns)
+    monkeypatch.setattr(job_fetcher, "_open_once", lambda url, ip: used.append(ip) or html_response("<html></html>"))
+
+    fetch_job_info("https://rebind.example.com/job")
+
+    assert used == ["8.8.8.8"]  # the second (private) answer was never even requested

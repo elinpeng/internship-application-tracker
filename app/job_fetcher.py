@@ -2,7 +2,7 @@
 
 Only the Python standard library is used. The module has three parts:
 
-1. URL safety     validate_url() and ensure_public_host()  (SSRF protection)
+1. URL safety     validate_url() and resolve_public_address()  (SSRF protection)
 2. Downloading    download_html()                          (timeouts, size cap, redirects)
 3. Extraction     extract_job_info()                       (schema.org JobPosting JSON-LD)
 
@@ -17,8 +17,6 @@ import re
 import socket
 import ssl
 import time
-import urllib.error
-import urllib.request
 from dataclasses import dataclass
 from datetime import date
 from html import unescape
@@ -90,15 +88,22 @@ def is_public_address(address: str) -> bool:
     return ip.is_global
 
 
-def ensure_public_host(hostname: str) -> None:
-    """Resolve the hostname and refuse unless EVERY address is public."""
+def resolve_public_address(hostname: str) -> str:
+    """Resolve the hostname and return ONE address, but only if EVERY address is public.
+
+    The caller must connect to the returned address, not to the hostname again
+    (see _open_once). Resolving a second time would let a hostile DNS server
+    answer with a public address for our check and a private one for the real
+    connection (DNS rebinding).
+    """
     try:
         results = socket.getaddrinfo(hostname, None)
     except socket.gaierror as error:
         raise FetchFailed("host could not be resolved") from error
-    addresses = {item[4][0] for item in results}
+    addresses = [item[4][0] for item in results]
     if not addresses or not all(is_public_address(a) for a in addresses):
         raise UnsafeURLError("address is not public")
+    return addresses[0]
 
 
 # ---------------------------------------------------------------------------
@@ -114,13 +119,6 @@ class RawResponse:
     body: bytes = b""
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    """Stop urllib from following redirects itself, so we can check each target."""
-
-    def redirect_request(self, *args, **kwargs):
-        return None
-
-
 def _ssl_context() -> ssl.SSLContext:
     """TLS settings: certificates AND hostnames are always verified.
 
@@ -133,26 +131,51 @@ def _ssl_context() -> ssl.SSLContext:
     return ssl.create_default_context(cafile=certifi.where())
 
 
-# ProxyHandler({}) ignores proxy environment variables, so nothing can route
-# around our address checks. No cookie handler is installed: no cookies are sent.
-_opener = urllib.request.build_opener(
-    urllib.request.ProxyHandler({}),
-    _NoRedirect,
-    urllib.request.HTTPSHandler(context=_ssl_context()),
-)
+class _PinnedHTTPConnection(http.client.HTTPConnection):
+    """Connects to a fixed IP address while keeping the real hostname for the Host header."""
+
+    def __init__(self, host, port, ip, timeout):
+        super().__init__(host, port, timeout=timeout)
+        self._ip = ip
+
+    def connect(self):
+        # No DNS lookup happens here: the address was already checked by us.
+        self.sock = socket.create_connection((self._ip, self.port), self.timeout)
 
 
-def _open_once(url: str) -> RawResponse:
-    """Make exactly one HTTP request. Network details live here so tests can replace it."""
-    request = urllib.request.Request(
-        url, headers={"User-Agent": USER_AGENT, "Accept": "text/html,application/xhtml+xml"}
-    )
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    """Same, for HTTPS. The certificate is still checked against the hostname (SNI)."""
+
+    def __init__(self, host, port, ip, timeout):
+        super().__init__(host, port, timeout=timeout, context=_ssl_context())
+        self._ip = ip
+
+    def connect(self):
+        raw = socket.create_connection((self._ip, self.port), self.timeout)
+        self.sock = self._context.wrap_socket(raw, server_hostname=self.host)
+
+
+def _open_once(url: str, ip: str) -> RawResponse:
+    """Make exactly one HTTP request to the already-validated address `ip`.
+
+    http.client never follows redirects and ignores proxy environment
+    variables, so nothing can route around our address checks. No cookies are
+    sent. Network details live here so tests can replace this function.
+    """
+    parts = urlsplit(url)
+    secure = parts.scheme == "https"
+    port = parts.port or (443 if secure else 80)
+    connection_class = _PinnedHTTPSConnection if secure else _PinnedHTTPConnection
+    connection = connection_class(parts.hostname, port, ip, TIMEOUT_SECONDS)
+    target = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
     try:
-        response = _opener.open(request, timeout=TIMEOUT_SECONDS)
-    except urllib.error.HTTPError as error:  # 3xx/4xx/5xx arrive here because redirects are disabled
-        return RawResponse(status=error.code, location=error.headers.get("Location"))
+        connection.request(
+            "GET", target, headers={"User-Agent": USER_AGENT, "Accept": "text/html,application/xhtml+xml"}
+        )
+        response = connection.getresponse()
+        if response.status != 200:  # redirects and errors: the body is not needed
+            return RawResponse(status=response.status, location=response.getheader("Location"))
 
-    with response:
         started = time.monotonic()
         chunks, size = [], 0
         while size < MAX_BYTES:
@@ -169,14 +192,18 @@ def _open_once(url: str) -> RawResponse:
             charset=response.headers.get_content_charset(),
             body=b"".join(chunks),
         )
+    finally:
+        connection.close()
 
 
 def download_html(url: str) -> str:
     """Download a page as text, checking every address along the redirect chain."""
     current = url.strip()
     for _ in range(MAX_REDIRECTS + 1):
-        ensure_public_host(validate_url(current))  # runs again for every redirect target
-        raw = _open_once(current)
+        # Both steps run again for every redirect target. The connection then
+        # goes to this exact address, so DNS cannot change its answer in between.
+        ip = resolve_public_address(validate_url(current))
+        raw = _open_once(current, ip)
 
         if raw.status in (301, 302, 303, 307, 308):
             if not raw.location:
