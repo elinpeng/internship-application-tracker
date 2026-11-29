@@ -1,0 +1,20 @@
+# Keep the build context small and keep secrets and local data out of the image.
+.git
+.gitignore
+.github
+.kiro
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+data
+*.db
+.env
+tests
+docs
+k8s
+Dockerfile
+.dockerignore
+requirements-dev.txt
+pytest.ini
+README.md
