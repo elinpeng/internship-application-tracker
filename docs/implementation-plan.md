@@ -76,7 +76,14 @@ Built after the core web interface (Phase 5), so the form already exists.
 **Explain:** workflow, job, step, runner, why CI matters.
 
 ## Phase 9: AWS hosting and CD
-- [ ] Choose option (design.md section 11) and confirm cost
+- [x] Choose option (design.md section 11) and confirm cost (see `docs/aws-deployment.md`)
+- [x] Close the DNS rebinding gap in `job_fetcher.py` (done before deployment)
+- [x] Prepare `deploy/` scripts, IAM policies, `k8s/aws/` and the guarded `deploy` job in `ci.yml`
+- [ ] Billing alerts and budget, AWS CLI login
+- [ ] Create resources one by one (ECR, IAM, security group, EC2)
+- [ ] Turn on `AWS_DEPLOY_ENABLED` and check the first automated deployment
+- [ ] Verify access through the SSM tunnel and data persistence
+- [ ] After one month: teardown and verify no charges (Part E)
 - [ ] Create ECR repository, push image from CI using OIDC
 - [ ] Provision the cluster, apply manifests, expose a public URL
 - [ ] Require IMDSv2 with hop limit 1 on the EC2 instance (SSRF mitigation for Phase 5b)

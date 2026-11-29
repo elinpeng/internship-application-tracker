@@ -124,7 +124,7 @@ The user can paste a job posting link while adding an application and click "Fet
 | NFR-4 | Docker image runs as a non-root user and has a health check. |
 | NFR-5 | Kubernetes manifests: Deployment, Service, PersistentVolumeClaim, ConfigMap. Liveness and readiness probes use `/health`. |
 | NFR-6 | GitHub Actions: on every push and pull request run tests; on `main` also build and push the image. |
-| NFR-7 | Deployed on AWS and reachable by a public URL. |
+| NFR-7 | Deployed on AWS (EC2 with k3s, images in ECR). Because the app has no login, it is reached through a secure AWS SSM tunnel and not exposed publicly. |
 | NFR-8 | README covers setup, API usage, architecture and deployment. |
 | NFR-9 | No secrets in the repository. |
 

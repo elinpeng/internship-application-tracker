@@ -154,7 +154,7 @@ Single page, no build step.
 
 | Option | Cost | Effort | Fit |
 |--------|------|--------|-----|
-| A. EC2 instance running k3s (lightweight Kubernetes) + ECR | Low (a small instance, about 1-2 GB RAM) | Medium | Real Kubernetes, affordable for a portfolio. **Recommended.** |
+| A. EC2 instance running k3s (lightweight Kubernetes) + ECR | About $22/month for `t3.small` (see `docs/aws-deployment.md`) | Medium | Real Kubernetes, affordable for a portfolio. **Chosen.** Access is through an SSM tunnel, with no inbound ports. |
 | B. Amazon EKS | The control plane alone is roughly $70+/month, plus nodes | Higher | Most "production-like". Pricey for a portfolio piece. |
 | C. ECS Fargate | Low-medium | Medium | Not Kubernetes, so it does not match the CV claim. |
 
@@ -225,10 +225,9 @@ Defence layers:
 5. Timeout, size cap and content-type check limit resource abuse.
 6. Generic client error messages.
 
-Known limit: DNS rebinding. A hostile DNS server could return a public address during our check and a private one when the HTTP client resolves again. Fully closing this means connecting to the validated IP directly, which adds complexity that is not justified here. Mitigations are documented instead:
-- On AWS the EC2 instance requires IMDSv2 with hop limit 1, so a request from inside a container cannot reach the metadata service. (Phase 9.)
-- The app holds no secrets and the pod has no extra IAM permissions.
-- Optional: a Kubernetes NetworkPolicy blocking egress to private ranges.
+DNS rebinding (closed in Phase 9): a hostile DNS server could answer with a public address during our check and a private one when the HTTP client resolves the name again. The code now resolves the hostname once, checks the address, and connects to that exact IP (`_PinnedHTTPConnection` and `_PinnedHTTPSConnection` in `job_fetcher.py`). The real hostname is still sent as the `Host` header and used for TLS (SNI and certificate check). `http.client` replaced `urllib` for this reason. A test proves that no second lookup happens.
+
+Defence in depth on AWS: the EC2 instance requires IMDSv2 with hop limit 1, so containers cannot reach the metadata service, and the Pod has no IAM permissions of its own. An optional Kubernetes NetworkPolicy blocking egress to private ranges is not used, to keep the setup simple.
 
 ### Respecting websites
 - One request per button click, made by the user's action. No crawling, no scheduling.

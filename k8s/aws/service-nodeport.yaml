@@ -1,0 +1,18 @@
+# AWS only. Opens port 30080 on the EC2 instance and forwards it to the app.
+# The EC2 security group has NO inbound rules, so this port is not reachable from
+# the internet. It is reached through an AWS Systems Manager (SSM) port-forward
+# tunnel, which uses your AWS login for access control.
+apiVersion: v1
+kind: Service
+metadata:
+  name: internship-tracker-nodeport
+  labels:
+    app: internship-tracker
+spec:
+  type: NodePort
+  selector:
+    app: internship-tracker
+  ports:
+    - port: 80
+      targetPort: 8000
+      nodePort: 30080
