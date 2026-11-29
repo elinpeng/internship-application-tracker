@@ -1,0 +1,8 @@
+# ConfigMap: non-secret settings, kept outside the image.
+# The Deployment injects these as environment variables.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: internship-tracker-config
+data:
+  DATABASE_PATH: /data/applications.db

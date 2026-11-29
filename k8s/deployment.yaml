@@ -1,0 +1,82 @@
+# Deployment: describes the desired state ("run 1 copy of this container") and
+# keeps it true. If the Pod crashes or is deleted, the Deployment creates a new one.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: internship-tracker
+  labels:
+    app: internship-tracker
+spec:
+  # SQLite is a single file and cannot safely be written by several Pods at once.
+  replicas: 1
+  # Recreate = stop the old Pod BEFORE starting the new one. The default
+  # (RollingUpdate) would run two Pods at the same time during an update,
+  # and both would open the same database file.
+  strategy:
+    type: Recreate
+  # The Deployment manages every Pod whose labels match this selector.
+  selector:
+    matchLabels:
+      app: internship-tracker
+  # Template for the Pods the Deployment creates.
+  template:
+    metadata:
+      labels:
+        app: internship-tracker
+    spec:
+      # Make mounted volumes writable by group 10001 (the "appuser" group in the image).
+      securityContext:
+        fsGroup: 10001
+      containers:
+        - name: app
+          image: internship-tracker:1.0
+          # Use the image that already exists locally and never try to download it.
+          # (A tag like :latest would default to "Always pull", which fails for a local-only image.)
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: internship-tracker-config
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          # Readiness: "may this Pod receive traffic?" Failing = removed from the
+          # Service, but NOT restarted.
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 3
+            periodSeconds: 10
+            timeoutSeconds: 2
+          # Liveness: "is the process still working?" Failing repeatedly = the
+          # container is killed and restarted.
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            timeoutSeconds: 2
+            failureThreshold: 3
+          # requests = what the scheduler reserves. limits = hard ceiling.
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: internship-tracker-data

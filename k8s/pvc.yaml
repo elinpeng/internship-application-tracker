@@ -1,0 +1,12 @@
+# PersistentVolumeClaim: a request for storage that outlives any single Pod.
+# The cluster's default StorageClass creates the actual disk for us.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: internship-tracker-data
+spec:
+  accessModes:
+    - ReadWriteOnce   # mountable read-write by one node at a time (enough for SQLite)
+  resources:
+    requests:
+      storage: 1Gi

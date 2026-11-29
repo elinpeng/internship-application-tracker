@@ -1,0 +1,15 @@
+# Service: a stable address and DNS name in front of the Pods.
+# Pods get new IPs whenever they are recreated; the Service name does not change.
+apiVersion: v1
+kind: Service
+metadata:
+  name: internship-tracker
+  labels:
+    app: internship-tracker
+spec:
+  type: ClusterIP        # reachable inside the cluster only; we use port-forward locally
+  selector:
+    app: internship-tracker   # sends traffic to Pods with this label
+  ports:
+    - port: 80           # port of the Service
+      targetPort: 8000   # port of the container
